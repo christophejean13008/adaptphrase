@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Adaptphrase – écrire une phrase</title>
+<meta name="claude:search" content="Outil de classe pour écrire une phrase en collectif sur le tableau numérique, en six niveaux : sujet, verbe, complément de lieu, COD et adjectif. Les élèves choisissent parmi de grandes cartes illustrées, dont une carte « ? » pour un mot libre, puis la phrase s'affiche en plein écran en script et en cursive. Ressemble à un jeu de cartes de grammaire avec étiquettes de couleur.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&display=swap" rel="stylesheet">
@@ -122,6 +123,24 @@ h2{margin:0;font-size:clamp(1.15rem,2vw,2.1rem);line-height:1.15}
 .nat .pt{margin-left:-.3em}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .mot img{filter:invert(1)}}
 :root[data-theme="dark"] .mot img{filter:invert(1)}
+/* Cartes « ? » (mot au choix) */
+.jokc{font-size:2em;font-weight:700;line-height:1}
+.jok{display:inline-block;min-width:1.1em;padding:0 .18em;border:.07em dashed currentColor;border-radius:.2em;text-align:center;font-weight:700;cursor:pointer}
+.jok.libre{border-style:dotted;font-weight:inherit}
+.pl-info{text-align:center;margin:0;font-size:clamp(1rem,1.8vw,1.8rem);color:var(--muted)}
+.pl-info[hidden]{display:none}
+.modal{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}
+.modal[hidden]{display:none}
+.mbox{position:relative;background:var(--paper);color:var(--ink);border-radius:1rem;border-left:1.1rem solid var(--c,var(--line));padding:1.2em 1.5em;width:min(950px,100%);font-size:clamp(1.1rem,2.1vw,2.1rem);display:flex;flex-direction:column;gap:.6em}
+.mbox h3{margin:0;font-size:1.25em;color:var(--c)}
+.mbox p{margin:0;color:var(--muted)}
+.mbox p:empty{display:none}
+.mrow{display:flex;gap:.6em;flex-wrap:wrap}
+.mrow[hidden]{display:none}
+.mrow button{font-size:1em;padding:.45em 1em;border-radius:.6em;border:3px solid var(--ink);background:var(--paper);cursor:pointer;flex:1}
+.mrow button.fonce{background:var(--ink);color:var(--paper)}
+#jInput{flex:3;min-width:8em;font:inherit;font-size:1.3em;padding:.15em .4em;border:3px solid var(--line);border-radius:.5em;background:var(--bg);color:var(--ink)}
+.mclose{position:absolute;top:.3em;right:.4em;border:0;background:none;font-size:1em;cursor:pointer;color:var(--muted)}
 @keyframes clig{50%{opacity:.25}}
 @keyframes secoue{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 @media (prefers-reduced-motion: reduce){.trou,.msg.err{animation:none}}
@@ -171,9 +190,26 @@ h2{margin:0;font-size:clamp(1.15rem,2vw,2.1rem);line-height:1.15}
   <div class="pl-ligne" id="pA"></div>
   <hr class="pl-sep">
   <div class="pl-ligne marelle" id="pM"></div>
+  <p class="pl-info" id="pInfo" hidden>Appuie sur un <b>?</b> pour écrire ton mot ou le tirer au hasard.</p>
   <div class="pl-actions">
     <button id="pLire">🔊 Lire la phrase</button>
     <button id="pNouv">Nouvelle phrase</button>
+  </div>
+</div>
+
+<div class="modal" id="jModal" hidden role="dialog" aria-modal="true" aria-labelledby="jTitre">
+  <div class="mbox" id="jBox">
+    <button class="mclose" id="jFermer" aria-label="Fermer">✕</button>
+    <h3 id="jTitre"></h3>
+    <p id="jAide"></p>
+    <div class="mrow" id="jChoix">
+      <button id="jEcrire">✏️ J'écris mon mot</button>
+      <button id="jHasard" class="fonce">🎲 Au hasard</button>
+    </div>
+    <div class="mrow" id="jZone" hidden>
+      <input id="jInput" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button id="jOk" class="fonce">Valider</button>
+    </div>
   </div>
 </div>
 
@@ -249,6 +285,7 @@ function tirage(){
   const obj=melange([...melange(POOL_OBJ.filter(o=>o.g==='m'),3),...melange(POOL_OBJ.filter(o=>o.g==='f'),3)]);
   const pl=new Set(melange([0,1,2,3,4,5],2));
   M.obj=obj.map((o,i)=>({...o,d:pl.has(i)?'les':(o.g==='m'?'le':'la')}));
+  tireJokers();
 }
 
 const ROLES={
@@ -274,9 +311,21 @@ let niveau=1, S=neuf(), hist=[], msg=null, voirFonctions=false, voirImages=true;
 function neuf(){return{noun:null,det:null,nounEnd:false,verb:null,verbEnd:false,cod:null,codDet:null,codEnd:false,ccl:null,adj:null,adjTarget:null,adjEnd:null};}
 const pluriel=()=>S.det==='les';
 const codPl=()=>S.codDet==='les';
+/* « ? » : mot laissé au choix des élèves */
+const isJ=x=>!!(x&&x.joker);
+const J=grp=>({joker:true,grp:!!grp,free:null});
+const SLOT={noun:()=>S.noun,verb:()=>S.verb,cod:()=>S.cod,ccl:()=>S.ccl,adj:()=>S.adj};
+const SLOTS=Object.keys(SLOT);
+const jokOuvert=()=>SLOTS.some(k=>{const o=SLOT[k]();return isJ(o)&&!o.free;});
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const aff=x=>isJ(x)?(x.free||'?'):(x.n||x.v||x.a);
+const JOK_ETAPES=['gn','nom','verbe','cod','codNom','ccl','adj'];
+function tireJokers(){M.jok={};JOK_ETAPES.forEach(st=>{M.jok[st]=Math.floor(Math.random()*6);});}
 function applicable(st){
-  if(st==='finNom'||st==='finVerbe')return pluriel();
-  if(st==='finCod')return codPl();
+  if(st==='finNom')return pluriel()&&!isJ(S.noun);
+  if(st==='finVerbe')return pluriel()&&!isJ(S.verb);
+  if(st==='finCod')return codPl()&&!isJ(S.cod);
+  if(st==='finAdj')return !isJ(S.adj);
   return true;
 }
 function fait(st){
@@ -313,14 +362,26 @@ function dire(t){
 }
 
 /* ---------- Construction du texte ---------- */
-function mk(html,nat){return{
-  H:html,
+function mk(html,nat,muet){return{
+  H:html,M:muet,
   fin:x=>html?`<span class="fin">${x}</span>`:x,
   trou:()=>html?'<span class="trou"></span>':'',
   adj:x=>html?`<span class="r-adj">${x}</span>`:x,
   mot:(x,k)=>(html&&nat&&k&&x)?`<span class="mot"><span class="t">${x}</span><img src="${IMG[k]}" alt="${NAT_LAB[k]}"></span>`:x
 };}
-function motAdj(b){return S.adj.a+(S.adjEnd===null?b.trou():(S.adjEnd?b.fin(S.adjEnd):''));}
+function jok(b,slot,maj){
+  const o=SLOT[slot]();
+  let t=o.free;
+  if(!t){
+    if(!b.H)return b.M?'':'…';
+    return `<span class="jok" data-slot="${slot}" role="button" tabindex="0" aria-label="Mot à choisir">?</span>`;
+  }
+  if(maj)t=t[0].toUpperCase()+t.slice(1);
+  if(!b.H)return t;
+  t=(b.H&&maj==='marque')?`<span class="marque">${esc(t[0])}</span>${esc(t.slice(1))}`:esc(t);
+  return `<span class="jok libre" data-slot="${slot}" role="button" tabindex="0">${t}</span>`;
+}
+function motAdj(b){if(isJ(S.adj))return jok(b,'adj');return S.adj.a+(S.adjEnd===null?b.trou():(S.adjEnd?b.fin(S.adjEnd):''));}
 function groupe(b,det,nom,cible){
   const a=(S.adj&&S.adjTarget===cible)?b.adj(b.mot(motAdj(b),'A')):'';
   const p=[b.mot(det,'D')];
@@ -331,29 +392,33 @@ function groupe(b,det,nom,cible){
 }
 function txtSujet(b,maj){
   if(!S.noun)return null;
+  if(isJ(S.noun)&&S.noun.grp)return jok(b,'noun',maj);
   let det=S.det||b.trou();
   if(maj&&S.det){
     det=S.det[0].toUpperCase()+S.det.slice(1);
     if(b.H&&maj==='marque')det=`<span class="marque">${det[0]}</span>${det.slice(1)}`;
   }
-  let n=S.noun.n;
-  if(pluriel())n+=S.nounEnd?b.fin(S.noun.end):b.trou();
+  let n;
+  if(isJ(S.noun))n=jok(b,'noun');
+  else{n=S.noun.n;if(pluriel())n+=S.nounEnd?b.fin(S.noun.end):b.trou();}
   return groupe(b,det,n,'sujet');
 }
-function txtVerbe(b){if(!S.verb)return null;return b.mot(S.verb.v+(pluriel()?(S.verbEnd?b.fin('nt'):b.trou()):''),'V');}
+function txtVerbe(b){if(!S.verb)return null;if(isJ(S.verb))return b.mot(jok(b,'verb'),'V');return b.mot(S.verb.v+(pluriel()?(S.verbEnd?b.fin('nt'):b.trou()):''),'V');}
 function txtCod(b){
   if(!S.cod)return null;
-  let n=S.cod.n;
-  if(codPl())n+=S.codEnd?b.fin(S.cod.end):b.trou();
+  if(isJ(S.cod)&&S.cod.grp)return groupe(b,'',jok(b,'cod'),'cod');
+  let n;
+  if(isJ(S.cod))n=jok(b,'cod');
+  else{n=S.cod.n;if(codPl())n+=S.codEnd?b.fin(S.cod.end):b.trou();}
   return groupe(b,S.codDet||b.trou(),n,'cod');
 }
-function txtCcl(b){return S.ccl?[S.ccl.p,b.mot(S.ccl.d,'D'),b.mot(S.ccl.n,'N')].join(' '):null;}
+function txtCcl(b){if(isJ(S.ccl))return jok(b,'ccl');return S.ccl?[S.ccl.p,b.mot(S.ccl.d,'D'),b.mot(S.ccl.n,'N')].join(' '):null;}
 const GET={sujet:txtSujet,verbe:txtVerbe,cod:txtCod,ccl:txtCcl};
 function phraseTexte(){
-  const b=mk(false);
-  const parts=NIVEAUX[niveau].pat.map(r=>GET[r](b,true)).filter(Boolean);
+  const b=mk(false,false,true);
+  const parts=NIVEAUX[niveau].pat.map(r=>GET[r](b,true)).filter(x=>x&&x.trim());
   if(!parts.length)return '';
-  return parts.join(' ')+(etape()===null?'.':'');
+  return parts.join(' ').replace(/\s+/g,' ').trim()+(etape()===null?'.':'');
 }
 
 /* ---------- Actions ---------- */
@@ -363,10 +428,11 @@ function phraseHTML(nat){
   return pat.map((r,i)=>`<span class="s${nat?' nat':''}" style="--c:var(${ROLES[r].c})">${GET[r](b,'marque')}${i===pat.length-1?'<span class="marque pt">.</span>':''}</span>`).join(' ');
 }
 function ouvrePlein(){
-  const n=phraseTexte().length;
+  const n=Math.max(12,phraseTexte().length);
   const taille=Math.min(8,160/n);
   $('pA').innerHTML=phraseHTML(true); $('pA').style.fontSize=taille+'vw';
   $('pM').innerHTML=phraseHTML(false); $('pM').style.fontSize=(taille*1.05)+'vw';
+  $('pInfo').hidden=!jokOuvert();
   $('plein').hidden=false;
   try{const d=document.documentElement;if(d.requestFullscreen&&!document.fullscreenElement)d.requestFullscreen().catch(()=>{});}catch(e){}
 }
@@ -375,7 +441,7 @@ function fermePlein(){
   try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch(e){}
 }
 function erreur(x){msg={t:'err',x};rendu();}
-function nouvelle(){fermePlein();S=neuf();hist=[];msg=null;rendu();}
+function nouvelle(){fermeJoker();fermePlein();S=neuf();hist=[];msg=null;tireJokers();rendu();}
 function annuler(){if(!hist.length)return;S=JSON.parse(hist.pop());msg=null;rendu();}
 function changeNiveau(k){niveau=k;nouvelle();}
 
@@ -409,9 +475,100 @@ function carte(o,role){
 }
 
 function choixNom(liste,poser){return liste.map(s=>({h:B.mot(s.n,'N'),e:s.e,dit:s.n,go:()=>maj(()=>poser(s))}));}
-function choixDet(nom,poser){return ['le','la','les'].map(d=>({h:B.mot(d,'D'),go:()=>{const f=detFaux(d,nom);if(f)erreur(f);else maj(()=>poser(d));}}));}
+function choixDet(nom,poser){return ['le','la','les'].map(d=>({h:B.mot(d,'D'),go:()=>{const f=isJ(nom)?null:detFaux(d,nom);if(f)erreur(f);else maj(()=>poser(d));}}));}
 function choixFin(nom,poser){return ['s','x'].map(f=>({h:B.mot(`${nom.n}<span class="fin">${f}</span>`,'N'),sous:`+ ${f}`,go:()=>{const e=finFaux(f,nom);if(e)erreur(e);else maj(()=>poser(),{t:'ok',x:`Oui ! les ${nom.n}${f}`});}}));}
 const B=mk(true,false);
+function carteJoker(st){
+  return{h:'<span class="jokc">?</span>',sous:'Le mot de notre choix',go:()=>maj(()=>{
+    switch(st){
+      case 'gn':S.noun=J(true);break;
+      case 'nom':S.noun=J();break;
+      case 'verbe':S.verb=J();break;
+      case 'cod':S.cod=J(true);break;
+      case 'codNom':S.cod=J();break;
+      case 'ccl':S.ccl=J(true);break;
+      case 'adj':S.adj={...J(),pos:'ap'};break;
+    }
+  },{t:'ok',x:'D\'accord : vous choisirez ce mot à la fin, en appuyant sur le ?.'})};
+}
+
+/* ---------- Résoudre un « ? » à la fin ---------- */
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function accordAdj(cible){
+  if(S.adj&&!isJ(S.adj)&&S.adjTarget===cible&&S.adjEnd!==null)return{f:S.adjEnd.includes('e'),p:S.adjEnd.includes('s')};
+  return null;
+}
+function hasard(slot){
+  const N=NIVEAUX[niveau];
+  switch(slot){
+    case 'noun':{
+      let g=S.noun.grp?null:(S.det==='le'?'m':S.det==='la'?'f':null);
+      if(!g){const c=accordAdj('sujet');if(c)g=c.f?'f':'m';}
+      const o=pick(POOL_SUJ.filter(x=>!g||x.g===g));
+      S.noun=o; if(!S.det||S.noun.grp)S.det=S.det||(o.g==='m'?'le':'la'); S.nounEnd=true;
+      break;}
+    case 'verb':S.verb=pick(N.vt?POOL_VT:POOL_VI);S.verbEnd=true;break;
+    case 'cod':{
+      if(S.cod.grp){
+        const c=accordAdj('cod');
+        const f=c?c.f:Math.random()<.5, p=c?c.p:Math.random()<.33;
+        const o=pick(POOL_OBJ.filter(x=>x.g===(f?'f':'m')));
+        const d=p?'les':(o.g==='m'?'le':'la');
+        S.cod={...o,d};S.codDet=d;S.codEnd=true;
+      }else{
+        let g=S.codDet==='le'?'m':S.codDet==='la'?'f':null;
+        if(!g){const c=accordAdj('cod');if(c)g=c.f?'f':'m';}
+        S.cod=pick(POOL_OBJ.filter(x=>!g||x.g===g));S.codEnd=true;
+      }
+      break;}
+    case 'ccl':S.ccl=pick(POOL_CCL);break;
+    case 'adj':{
+      const sj=S.adjTarget==='sujet', T=sj?S.noun:S.cod, d=sj?S.det:S.codDet;
+      let fem,pl;
+      if(!isJ(T)){fem=T.g==='f';pl=d==='les';}
+      else if(T.free){fem=d==='la';pl=d==='les';}
+      else{fem=d==='la'?true:d==='le'?false:Math.random()<.5;pl=d?d==='les':Math.random()<.33;}
+      const a=pick(POOL_ADJ);
+      S.adj={...a};S.adjEnd=(fem?'e':'')+(pl?'s':'');
+      break;}
+  }
+}
+const SET={noun:v=>{S.noun=v;},verb:v=>{S.verb=v;},cod:v=>{S.cod=v;},ccl:v=>{S.ccl=v;},adj:v=>{S.adj=v;}};
+const J_INFO={
+  noun:o=>o.grp?{t:'Qui ? Le sujet',a:'Écris le déterminant et le nom (exemple : le dragon).',r:'sujet'}
+    :{t:'Le nom du sujet',a:S.det==='les'?'Ils sont plusieurs : pense au s ou au x à la fin du nom.':(S.det==='la'?'Avec « la » : un nom féminin.':'Avec « le » : un nom masculin.'),r:'sujet'},
+  verb:()=>({t:'Le verbe : que fait-il ?',a:pluriel()?'Ils sont plusieurs : pense à -nt à la fin du verbe.':'Un seul : écris le verbe comme « il danse ».',r:'verbe'}),
+  cod:o=>o.grp?{t:'Le COD : quoi ?',a:'Écris le déterminant et le nom (exemple : la balle).',r:'cod'}
+    :{t:'Le nom du COD',a:S.codDet==='les'?'Il y en a plusieurs : pense au s ou au x à la fin du nom.':(S.codDet==='la'?'Avec « la » : un nom féminin.':'Avec « le » : un nom masculin.'),r:'cod'},
+  ccl:()=>({t:'Le lieu : où ?',a:'Écris où (exemple : dans la cour, sous la table).',r:'ccl'}),
+  adj:()=>({t:'L\'adjectif : comment ?',a:'Accorde-le : féminin → e, pluriel → s.',r:'adj'})
+};
+let jSlot=null;
+function ouvreJoker(slot){
+  const o=SLOT[slot](); if(!isJ(o))return;
+  jSlot=slot;
+  const i=J_INFO[slot](o);
+  $('jBox').style.setProperty('--c',`var(${ROLES[i.r].c})`);
+  $('jTitre').textContent=i.t;
+  $('jAide').textContent=i.a;
+  $('jZone').hidden=true; $('jChoix').hidden=false;
+  $('jInput').value=o.free||'';
+  $('jModal').hidden=false;
+  if(o.free)montreSaisie();
+}
+function montreSaisie(){$('jChoix').hidden=true;$('jZone').hidden=false;setTimeout(()=>$('jInput').focus(),30);}
+function fermeJoker(){$('jModal').hidden=true;jSlot=null;}
+function valideSaisie(){
+  const t=$('jInput').value.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+  const slot=jSlot; if(!t||!slot)return;
+  fermeJoker();
+  maj(()=>{SET[slot]({...SLOT[slot](),free:t});});
+}
+function tireJoker(){
+  const slot=jSlot; if(!slot)return;
+  fermeJoker();
+  maj(()=>hasard(slot));
+}
 
 function rendEtape(){
   const st=etape(), N=NIVEAUX[niveau], role=st?ROLE_ETAPE[st]:null;
@@ -434,7 +591,7 @@ function rendEtape(){
       opts=choixNom(M.suj,s=>{S.noun=s;});
       break;
     case 'det':
-      titre=`Choisis le déterminant pour « ${S.noun.n} ».`; aide=aideDet; peu=true;
+      titre=`Choisis le déterminant pour « ${aff(S.noun)} ».`; aide=aideDet; peu=true;
       opts=choixDet(S.noun,d=>{S.det=d;});
       break;
     case 'finNom':
@@ -465,7 +622,7 @@ function rendEtape(){
       opts=choixNom(M.obj,o=>{S.cod=o;});
       break;
     case 'codDet':
-      titre=`Choisis le déterminant pour « ${S.cod.n} ».`; aide=aideDet; peu=true;
+      titre=`Choisis le déterminant pour « ${aff(S.cod)} ».`; aide=aideDet; peu=true;
       opts=choixDet(S.cod,d=>{S.codDet=d;});
       break;
     case 'finCod':
@@ -482,7 +639,7 @@ function rendEtape(){
       opts=M.adj.map(a=>({h:B.mot(a.a,'A'),e:a.e,dit:a.a,go:()=>maj(()=>{S.adj=a;})}));
       break;
     case 'adjPlace':{
-      titre=`Où mets-tu « ${S.adj.a} » ?`;
+      titre=`Où mets-tu « ${aff(S.adj)} » ?`;
       peu=true;
       const avant=S.adjTarget;
       S.adjTarget='sujet'; const pS=txtSujet(B,false);
@@ -494,24 +651,38 @@ function rendEtape(){
       ];
       break;}
     case 'finAdj':{
-      const sj=S.adjTarget==='sujet';
-      const fem=sj?S.noun.g==='f':S.cod.g==='f';
-      const pl=sj?pluriel():codPl();
-      const nom=sj?S.noun.n+(pl?S.noun.end:''):S.cod.n+(pl?S.cod.end:'');
-      const attendu=(fem?'e':'')+(pl?'s':'');
+      const sj=S.adjTarget==='sujet', T=sj?S.noun:S.cod, d=sj?S.det:S.codDet;
+      let fem,pl,nom;
+      if(isJ(T)){
+        fem=d==='la'?true:d==='le'?false:null;
+        pl=d?d==='les':null;
+        nom=(d?d+' ':'')+(T.free||'?');
+      }else{
+        fem=T.g==='f'; pl=sj?pluriel():codPl();
+        nom=T.n+(pl?T.end:'');
+      }
       titre=`L'adjectif s'accorde avec « ${nom} ».`;
       aide=['féminin : on ajoute e','pluriel : on ajoute s'];
       peu=true;
+      const gTxt=fem===null?'':(fem?'féminin':'masculin');
+      const nTxt=pl===null?'':(pl?'pluriel (plusieurs)':'singulier (un seul)');
       opts=['','e','s','es'].map(f=>({h:B.mot(S.adj.a+(f?`<span class="fin">${f}</span>`:''),'A'),sous:f?`+ ${f}`:'rien',go:()=>{
-        if(f===attendu)maj(()=>{S.adjEnd=f;},{t:'ok',x:`Oui ! « ${nom} » est ${fem?'féminin':'masculin'} et ${pl?'pluriel':'singulier'}.`});
-        else erreur(`Non : « ${nom} » est ${fem?'féminin':'masculin'} et ${pl?'pluriel (plusieurs)':'singulier (un seul)'}.`);
+        const okG=fem===null||f.includes('e')===fem, okN=pl===null||f.includes('s')===pl;
+        if(okG&&okN){
+          const m=(fem===null||pl===null)
+            ?`D'accord ! Le mot « ? » devra s'accorder avec « ${S.adj.a}${f} ».`
+            :`Oui ! « ${nom} » est ${fem?'féminin':'masculin'} et ${pl?'pluriel':'singulier'}.`;
+          maj(()=>{S.adjEnd=f;},{t:'ok',x:m});
+        }else erreur(`Non : « ${nom} » est ${[gTxt,nTxt].filter(Boolean).join(' et ')}.`);
       }}));
       break;}
     case null:
       titre='Ta phrase est terminée !';
       aide=['Relis-la.','Vérifie la majuscule au début et le point à la fin.','Puis recopie-la.'];
+      if(jokOuvert())aide.unshift('Appuie sur un ? pour choisir le mot.');
       break;
   }
+  if(st&&JOK_ETAPES.includes(st)&&opts.length===6&&M.jok)opts[M.jok[st]]=carteJoker(st);
 
   const NAT={gn:'DN',nom:'N',det:'D',finNom:'N',verbe:'V',finVerbe:'V',cod:'DN',codNom:'N',codDet:'D',finCod:'N',ccl:'DN',adj:'A',adjPlace:'A',finAdj:'A'};
   const ks=st?NAT[st].split(''):[];
@@ -573,7 +744,21 @@ $('pFermer').onclick=fermePlein;
 $('pLire').onclick=()=>dire(phraseTexte());
 $('pNouv').onclick=nouvelle;
 $('pCoul').onclick=()=>{const p=$('plein');const c=p.classList.toggle('nocolor');$('pCoul').setAttribute('aria-pressed',String(!c));};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('plein').hidden)fermePlein();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(!$('jModal').hidden)fermeJoker();else if(!$('plein').hidden)fermePlein();return;}
+  const j=e.target.closest&&e.target.closest('.jok');
+  if(j&&(e.key==='Enter'||e.key===' ')&&etape()===null){e.preventDefault();ouvreJoker(j.dataset.slot);}
+});
+document.addEventListener('click',e=>{
+  const j=e.target.closest('.jok');
+  if(j&&etape()===null)ouvreJoker(j.dataset.slot);
+});
+$('jEcrire').onclick=montreSaisie;
+$('jHasard').onclick=tireJoker;
+$('jOk').onclick=valideSaisie;
+$('jInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();valideSaisie();}});
+$('jFermer').onclick=fermeJoker;
+$('jModal').addEventListener('click',e=>{if(e.target===$('jModal'))fermeJoker();});
 tirage();
 rendu();
 </script>
