@@ -145,6 +145,9 @@ h2{margin:0;font-size:clamp(1.15rem,2vw,2.1rem);line-height:1.15}
 .feu{display:inline-block;vertical-align:top;margin:0 .25em}
 .feu img{display:block;height:1.6em;width:auto}
 .marelle .feu img{height:1.3em}
+/* Mode automatique */
+#autoBar{position:fixed;top:0;left:0;height:7px;width:0;background:var(--sujet);z-index:90;transition:width .25s linear;pointer-events:none}
+#autoBar[hidden]{display:none}
 @keyframes clig{50%{opacity:.25}}
 @keyframes secoue{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 @media (prefers-reduced-motion: reduce){.trou,.msg.err{animation:none}}
@@ -163,6 +166,7 @@ h2{margin:0;font-size:clamp(1.15rem,2vw,2.1rem);line-height:1.15}
     <div class="patron" id="patron"></div>
     <div class="outils">
       <button class="tog" id="bTirage">🎲 Nouveaux mots</button>
+      <button class="tog" id="bAuto" aria-pressed="false" title="Passer les étapes tout seul (autonomie)">⏱ Auto : arrêt</button>
       <button class="tog" id="tFun" aria-pressed="false">Fonctions</button>
       <button class="tog" id="tImg" aria-pressed="true">Images</button>
       <button class="tog" id="bPochette" title="Document élève à glisser sous pochette plastique">📄 Doc élève</button>
@@ -203,6 +207,7 @@ h2{margin:0;font-size:clamp(1.15rem,2vw,2.1rem);line-height:1.15}
   </div>
 </div>
 
+<div id="autoBar" hidden></div>
 <div class="modal" id="dModal" hidden role="dialog" aria-modal="true" aria-labelledby="dTitre">
   <div class="mbox" style="--c:var(--ink)">
     <button class="mclose" id="dFermer" aria-label="Fermer">✕</button>
@@ -461,7 +466,8 @@ function fermePlein(){
   $('plein').hidden=true;
   try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch(e){}
 }
-function erreur(x){msg={t:'err',x};rendu();}
+let autoEssai=false;
+function erreur(x){if(autoEssai)return;msg={t:'err',x};rendu();}
 function nouvelle(){fermeJoker();fermePlein();S=neuf();hist=[];msg=null;tireJokers();rendu();}
 function annuler(){if(!hist.length)return;S=JSON.parse(hist.pop());msg=null;rendu();}
 function changeNiveau(k){niveau=k;nouvelle();}
@@ -925,7 +931,50 @@ function rendNiveaux(){
   });
 }
 
+/* ---------- Mode automatique (autonomie) ---------- */
+const AUTO_DELAIS=[0,30,60,120];
+let autoIdx=0, autoFin=0, autoTotal=0;
+const autoDelai=()=>AUTO_DELAIS[autoIdx];
+const fmtDelai=d=>d>=60?(d/60)+' min':d+' s';
+function autoReset(){
+  if(!autoDelai())return;
+  autoTotal=autoDelai()*1000*(etape()===null?2:1);
+  autoFin=Date.now()+autoTotal;
+}
+function autoPas(){
+  const st=etape();
+  if(st===null){nouvelle();return;}
+  const avant=hist.length;
+  let cartes=[...document.querySelectorAll('#choix .card')];
+  if(JOK_ETAPES.includes(st))cartes=cartes.filter(c=>!c.querySelector('.jokc'));
+  cartes=melange(cartes);
+  autoEssai=true;
+  try{for(const c of cartes){c.click();if(hist.length>avant)break;}}
+  finally{autoEssai=false;}
+  if(hist.length===avant)autoReset();
+}
+function autoTick(){
+  const bt=$('bAuto'), bar=$('autoBar');
+  if(!autoDelai()){bar.hidden=true;return;}
+  bar.hidden=false;
+  if(!$('jModal').hidden||!$('dModal').hidden){autoFin+=250;return;}
+  const reste=Math.max(0,autoFin-Date.now());
+  bar.style.width=(100*reste/autoTotal)+'%';
+  bt.textContent=`⏱ Auto ${fmtDelai(autoDelai())} · ${Math.ceil(reste/1000)} s`;
+  if(reste<=0)autoPas();
+}
+function autoChange(){
+  autoIdx=(autoIdx+1)%AUTO_DELAIS.length;
+  const d=autoDelai(), bt=$('bAuto');
+  bt.setAttribute('aria-pressed',String(!!d));
+  if(!d){bt.textContent='⏱ Auto : arrêt';$('autoBar').hidden=true;}
+  else autoReset();
+  autoTick();
+}
+setInterval(autoTick,250);
+
 function rendu(){
+  autoReset();
   document.body.classList.toggle('showfun',voirFonctions);
   document.body.classList.toggle('noimg',!voirImages);
   $('tFun').setAttribute('aria-pressed',String(voirFonctions));
@@ -935,6 +984,7 @@ function rendu(){
 
 $('tFun').onclick=()=>{voirFonctions=!voirFonctions;rendu();};
 $('tImg').onclick=()=>{voirImages=!voirImages;rendu();};
+$('bAuto').onclick=autoChange;
 $('bTirage').onclick=()=>{tirage();nouvelle();};
 $('bLire').onclick=()=>dire(phraseTexte());
 $('bAnnul').onclick=annuler;
