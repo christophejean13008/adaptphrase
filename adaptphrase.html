@@ -141,11 +141,10 @@ h2{margin:0;font-size:clamp(1.15rem,2vw,2.1rem);line-height:1.15}
 .mrow button.fonce{background:var(--ink);color:var(--paper)}
 #jInput{flex:3;min-width:8em;font:inherit;font-size:1.3em;padding:.15em .4em;border:3px solid var(--line);border-radius:.5em;background:var(--bg);color:var(--ink)}
 .mclose{position:absolute;top:.3em;right:.4em;border:0;background:none;font-size:1em;cursor:pointer;color:var(--muted)}
-/* Feux vert (majuscule) et rouge (point) sur la phrase finale */
-.feu{display:inline-block;vertical-align:top;margin:0 .25em;animation:feu 1.1s ease-in-out infinite}
+/* Feux vert (majuscule) et rouge (point) sur la phrase finale, fixes */
+.feu{display:inline-block;vertical-align:top;margin:0 .25em}
 .feu img{display:block;height:1.6em;width:auto}
 .marelle .feu img{height:1.3em}
-@keyframes feu{50%{opacity:.2;transform:scale(.9)}}
 @keyframes clig{50%{opacity:.25}}
 @keyframes secoue{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 @media (prefers-reduced-motion: reduce){.trou,.msg.err{animation:none}}
